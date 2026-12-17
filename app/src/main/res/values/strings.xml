@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Material Worlds</string>
+    <string name="wallpaper_service_label">Material Worlds Live</string>
+    <string name="wallpaper_author">Material Worlds FOSS</string>
+    <string name="wallpaper_description">Islas flotantes minimalistas con ciclo solar dinámico, Material You (Monet) y efectos de aurora boreal.</string>
+</resources>

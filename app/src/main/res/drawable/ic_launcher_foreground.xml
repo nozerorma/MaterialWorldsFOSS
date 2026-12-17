@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Sun / Moon orb -->
+    <path
+        android:fillColor="#FFD166"
+        android:pathData="M67,33m-7,0a7,7 0,1 1,14 0a7,7 0,1 1,-14 0" />
+    <!-- Floating island faceted rock bottom -->
+    <path
+        android:fillColor="#5C6B7E"
+        android:pathData="M30,56 L54,58 L54,82 Z" />
+    <path
+        android:fillColor="#3A4656"
+        android:pathData="M54,58 L78,56 L54,82 Z" />
+    <path
+        android:fillColor="#4B5869"
+        android:pathData="M38,57 L54,58 L47,73 Z" />
+    <!-- Grass plateau -->
+    <path
+        android:fillColor="#38C976"
+        android:pathData="M28,53 L54,49 L80,53 L54,59 Z" />
+    <path
+        android:fillColor="#28A35C"
+        android:pathData="M28,53 L54,59 L54,61 L29,55.5 Z" />
+    <path
+        android:fillColor="#1E8248"
+        android:pathData="M54,59 L80,53 L79,55.5 L54,61 Z" />
+    <!-- Minimalist layered pine tree left -->
+    <path
+        android:fillColor="#1B7A46"
+        android:pathData="M45,35 L51,48 L39,48 Z" />
+    <path
+        android:fillColor="#29A860"
+        android:pathData="M45,35 L45,48 L39,48 Z" />
+    <!-- Minimalist pine tree center -->
+    <path
+        android:fillColor="#16653A"
+        android:pathData="M54,31 L62,50 L46,50 Z" />
+    <path
+        android:fillColor="#239655"
+        android:pathData="M54,31 L54,50 L46,50 Z" />
+</vector>
