@@ -30,21 +30,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AspectRatio
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.BatterySaver
 import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.DateRange
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LocationOn
-import androidx.compose.material.icons.outlined.MyLocation
-import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.SettingsSuggest
-import androidx.compose.material.icons.outlined.Wallpaper
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
@@ -192,7 +189,7 @@ fun MainScreen(
                         modifier = Modifier.padding(end = 10.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.Wallpaper,
+                            imageVector = Icons.Outlined.PlayArrow,
                             contentDescription = null,
                             modifier = Modifier.size(17.dp)
                         )
@@ -211,25 +208,25 @@ fun MainScreen(
                 NavigationBarItem(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
-                    icon = { Icon(Icons.Outlined.Public, contentDescription = null) },
+                    icon = { Icon(Icons.Outlined.Home, contentDescription = null) },
                     label = { Text("Mundos") }
                 )
                 NavigationBarItem(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
-                    icon = { Icon(Icons.Outlined.Palette, contentDescription = null) },
+                    icon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
                     label = { Text("Monet") }
                 )
                 NavigationBarItem(
                     selected = selectedTab == 2,
                     onClick = { selectedTab = 2 },
-                    icon = { Icon(Icons.Outlined.AutoAwesome, contentDescription = null) },
+                    icon = { Icon(Icons.Outlined.Star, contentDescription = null) },
                     label = { Text("Clima") }
                 )
                 NavigationBarItem(
                     selected = selectedTab == 3,
                     onClick = { selectedTab = 3 },
-                    icon = { Icon(Icons.Outlined.SettingsSuggest, contentDescription = null) },
+                    icon = { Icon(Icons.Outlined.Settings, contentDescription = null) },
                     label = { Text("Modos") }
                 )
             }
@@ -519,7 +516,7 @@ private fun HeroPreviewCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.AspectRatio,
+                        imageVector = Icons.Outlined.Info,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(16.dp)
@@ -545,7 +542,7 @@ private fun HeroPreviewCard(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
-                            imageVector = Icons.Outlined.Schedule,
+                            imageVector = Icons.Outlined.DateRange,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(15.dp)
@@ -1081,7 +1078,7 @@ private fun AuroraAndWeatherTab(
                 },
                 modifier = Modifier.weight(1f)
             ) {
-                Icon(Icons.Outlined.MyLocation, contentDescription = null, modifier = Modifier.size(17.dp))
+                Icon(Icons.Outlined.LocationOn, contentDescription = null, modifier = Modifier.size(17.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("Mi ubicación", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -1489,7 +1486,7 @@ private fun WallpaperModesTab(
                 enabled = !isBusy,
                 modifier = Modifier.weight(1f)
             ) {
-                Icon(Icons.Outlined.BatterySaver, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("Aplicar ahora")
             }
@@ -1499,7 +1496,7 @@ private fun WallpaperModesTab(
                 enabled = !isBusy,
                 modifier = Modifier.weight(1f)
             ) {
-                Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("Guardar PNG")
             }

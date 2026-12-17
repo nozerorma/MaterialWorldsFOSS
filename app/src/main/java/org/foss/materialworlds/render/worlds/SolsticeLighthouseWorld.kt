@@ -1,9 +1,8 @@
 package org.foss.materialworlds.render.worlds
 
 import android.graphics.Canvas
-import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.Shader
+import android.graphics.Path
 import org.foss.materialworlds.model.WallpaperConfig
 import org.foss.materialworlds.render.AtmosphereState
 import org.foss.materialworlds.render.ColorMath
@@ -14,6 +13,7 @@ import kotlin.math.sin
 object SolsticeLighthouseWorld : IslandWorldDrawer {
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val beamPath = Path()
 
     override fun draw(
         canvas: Canvas,
@@ -108,23 +108,23 @@ object SolsticeLighthouseWorld : IslandWorldDrawer {
             val spreadY = unit * 0.28f
 
             val beamTint = atmo.tintParticle(0xFFFFF59D.toInt())
-            paint.shader = LinearGradient(
-                lhX, lampCenterY, endX, lampCenterY,
-                intArrayOf(
-                    ColorMath.withAlpha(beamTint, 0.52f * beaconStrength),
-                    ColorMath.withAlpha(beamTint, 0f)
-                ),
-                floatArrayOf(0f, 1f),
-                Shader.TileMode.CLAMP
-            )
-            val beamPath = android.graphics.Path().apply {
-                moveTo(lhX, lampCenterY)
-                lineTo(endX, lampCenterY - spreadY)
-                lineTo(endX, lampCenterY + spreadY * 0.65f)
-                close()
-            }
+            // Two layered translucent cones (zero LinearGradient/Path allocations per frame)
+            paint.color = ColorMath.withAlpha(beamTint, 0.22f * beaconStrength)
+            beamPath.reset()
+            beamPath.moveTo(lhX, lampCenterY)
+            beamPath.lineTo(endX, lampCenterY - spreadY)
+            beamPath.lineTo(endX, lampCenterY + spreadY * 0.65f)
+            beamPath.close()
             canvas.drawPath(beamPath, paint)
-            paint.shader = null
+
+            val midX = lhX + dir * (beamLen * 0.55f)
+            paint.color = ColorMath.withAlpha(beamTint, 0.34f * beaconStrength)
+            beamPath.reset()
+            beamPath.moveTo(lhX, lampCenterY)
+            beamPath.lineTo(midX, lampCenterY - spreadY * 0.55f)
+            beamPath.lineTo(midX, lampCenterY + spreadY * 0.36f)
+            beamPath.close()
+            canvas.drawPath(beamPath, paint)
 
             DrawingPrimitives.drawGlowingPoint(canvas, lhX, lampCenterY, unit * 0.04f, 0xFFFFF59D.toInt(), beaconStrength)
         }

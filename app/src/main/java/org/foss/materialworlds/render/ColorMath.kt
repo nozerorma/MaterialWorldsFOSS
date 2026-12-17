@@ -8,6 +8,9 @@ import kotlin.math.min
 
 object ColorMath {
 
+    private val hsl1 = ThreadLocal.withInitial { FloatArray(3) }
+    private val hsl2 = ThreadLocal.withInitial { FloatArray(3) }
+
     fun lerpColor(c1: Int, c2: Int, t: Float): Int {
         val clamped = t.coerceIn(0f, 1f)
         return ColorUtils.blendARGB(c1, c2, clamped)
@@ -20,7 +23,7 @@ object ColorMath {
 
     fun adjustSaturation(color: Int, factor: Float): Int {
         if (abs(factor - 1f) < 0.01f) return color
-        val hsl = FloatArray(3)
+        val hsl = hsl1.get() ?: FloatArray(3)
         ColorUtils.colorToHSL(color, hsl)
         hsl[1] = (hsl[1] * factor).coerceIn(0f, 1f)
         val alpha = Color.alpha(color)
@@ -28,7 +31,7 @@ object ColorMath {
     }
 
     fun shiftLightness(color: Int, delta: Float): Int {
-        val hsl = FloatArray(3)
+        val hsl = hsl1.get() ?: FloatArray(3)
         ColorUtils.colorToHSL(color, hsl)
         hsl[2] = (hsl[2] + delta).coerceIn(0f, 1f)
         val alpha = Color.alpha(color)
@@ -37,12 +40,11 @@ object ColorMath {
 
     fun harmonizeHue(baseColor: Int, targetSeed: Int, strength: Float): Int {
         if (strength <= 0.001f) return baseColor
-        val baseHsl = FloatArray(3)
-        val seedHsl = FloatArray(3)
+        val baseHsl = hsl1.get() ?: FloatArray(3)
+        val seedHsl = hsl2.get() ?: FloatArray(3)
         ColorUtils.colorToHSL(baseColor, baseHsl)
         ColorUtils.colorToHSL(targetSeed, seedHsl)
 
-        // Shortest angular distance on 0..360 hue circle
         var diff = seedHsl[0] - baseHsl[0]
         if (diff > 180f) diff -= 360f
         if (diff < -180f) diff += 360f
@@ -53,10 +55,6 @@ object ColorMath {
         return ColorUtils.setAlphaComponent(ColorUtils.HSLToColor(baseHsl), alpha)
     }
 
-    /**
-     * Applies scene lighting (ambient darkness at night + warm sunset/dawn tint)
-     * to a Material flat surface color while preserving crisp facet separation.
-     */
     fun shadeSurface(
         baseColor: Int,
         ambient: Float,
@@ -71,7 +69,6 @@ object ColorMath {
             baseColor
         }
         val sunTinted = lerpColor(adjusted, lightTint, tintStrength * ambient)
-        val nightShaded = lerpColor(shadowTint, sunTinted, ambient.coerceIn(0.24f, 1f))
-        return nightShaded
+        return lerpColor(shadowTint, sunTinted, ambient.coerceIn(0.24f, 1f))
     }
 }

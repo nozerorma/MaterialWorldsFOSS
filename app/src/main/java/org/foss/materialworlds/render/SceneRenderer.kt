@@ -140,7 +140,6 @@ object SceneRenderer {
                 atmo = atmo,
                 condition = activeWeather,
                 intensity = config.weatherIntensity,
-                windKmh = weatherSnapshot.windSpeedKmh,
                 config = config,
                 timeSec = timeSec
             )

@@ -1,10 +1,7 @@
 package org.foss.materialworlds.render.worlds
 
 import android.graphics.Canvas
-import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.RadialGradient
-import android.graphics.Shader
 import org.foss.materialworlds.model.WallpaperConfig
 import org.foss.materialworlds.render.AtmosphereState
 import org.foss.materialworlds.render.ColorMath
@@ -50,19 +47,12 @@ object VolcanicPeakWorld : IslandWorldDrawer {
             canvas.drawCircle(sx, sy, sr, paint)
         }
 
-        // Warm caldera glow halo
+        // Warm caldera glow halo (concentric translucent circles, zero shader allocations)
         val pulse = 0.85f + 0.15f * sin(timeSec * 2.5f)
-        paint.shader = RadialGradient(
-            cx - unit * 0.04f, craterTopY, unit * 0.55f,
-            intArrayOf(
-                ColorMath.withAlpha(lavaEdge, 0.48f * pulse),
-                ColorMath.withAlpha(lavaEdge, 0f)
-            ),
-            floatArrayOf(0f, 1f),
-            Shader.TileMode.CLAMP
-        )
-        canvas.drawCircle(cx - unit * 0.04f, craterTopY, unit * 0.55f, paint)
-        paint.shader = null
+        paint.color = ColorMath.withAlpha(lavaEdge, 0.16f * pulse)
+        canvas.drawCircle(cx - unit * 0.04f, craterTopY, unit * 0.54f, paint)
+        paint.color = ColorMath.withAlpha(lavaEdge, 0.30f * pulse)
+        canvas.drawCircle(cx - unit * 0.04f, craterTopY, unit * 0.30f, paint)
 
         // Main low-poly volcano cone facets
         val coneLeftX = cx - unit * 0.72f
@@ -105,14 +95,13 @@ object VolcanicPeakWorld : IslandWorldDrawer {
             ColorMath.lerpColor(lavaEdge, lavaCore, 0.55f * pulse)
         )
 
-        paint.shader = LinearGradient(
-            cliffDropX, cliffDropY, cliffDropX, cliffDropY + unit * 0.62f,
-            intArrayOf(lavaCore, lavaEdge, ColorMath.withAlpha(lavaEdge, 0f)),
-            floatArrayOf(0f, 0.58f, 1f),
-            Shader.TileMode.CLAMP
-        )
-        canvas.drawRect(cliffDropX - unit * 0.04f, cliffDropY, cliffDropX + unit * 0.045f, cliffDropY + unit * 0.62f, paint)
-        paint.shader = null
+        val dripH = unit * 0.62f
+        paint.color = lavaCore
+        canvas.drawRect(cliffDropX - unit * 0.04f, cliffDropY, cliffDropX + unit * 0.045f, cliffDropY + dripH * 0.45f, paint)
+        paint.color = ColorMath.withAlpha(lavaEdge, 0.72f)
+        canvas.drawRect(cliffDropX - unit * 0.036f, cliffDropY + dripH * 0.45f, cliffDropX + unit * 0.040f, cliffDropY + dripH * 0.78f, paint)
+        paint.color = ColorMath.withAlpha(lavaEdge, 0.28f)
+        canvas.drawRect(cliffDropX - unit * 0.028f, cliffDropY + dripH * 0.78f, cliffDropX + unit * 0.032f, cliffDropY + dripH, paint)
 
         // Rising glowing embers
         if (config.particlesEnabled) {

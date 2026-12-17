@@ -1,8 +1,11 @@
 package org.foss.materialworlds.data
 
+import android.content.BroadcastReceiver
 import android.content.Context
-import android.content.SharedPreferences
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.Build
+import android.os.Process
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,6 +23,8 @@ import org.foss.materialworlds.model.WeatherMode
 import org.foss.materialworlds.model.WeatherSnapshot
 import org.foss.materialworlds.model.WorldId
 import org.foss.materialworlds.render.ColorMath
+import org.json.JSONObject
+import java.io.File
 
 data class MonetSystemColors(
     val primary: Int,
@@ -30,46 +35,66 @@ data class MonetSystemColors(
 class ConfigRepository private constructor(context: Context) {
 
     private val appContext = context.applicationContext
-    private val prefs: SharedPreferences =
-        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val ioLock = Any()
+    private val configFile = File(appContext.filesDir, "config.json")
+    private val weatherFile = File(appContext.filesDir, "weather.json")
+    private val myPid = Process.myPid()
 
-    private val _config = MutableStateFlow(readFromPrefs())
+    private val _config = MutableStateFlow(loadInitialConfig())
     val config: StateFlow<WallpaperConfig> = _config.asStateFlow()
 
-    private val _weatherSnapshot = MutableStateFlow(readWeatherFromPrefs())
+    private val _weatherSnapshot = MutableStateFlow(loadInitialWeather())
     val weatherSnapshot: StateFlow<WeatherSnapshot> = _weatherSnapshot.asStateFlow()
 
-    private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
-        _config.value = readFromPrefs()
-        _weatherSnapshot.value = readWeatherFromPrefs()
+    private val syncReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != ACTION_DATA_CHANGED) return
+            if (intent.getIntExtra(EXTRA_SOURCE_PID, -1) == myPid) return
+            reloadFromDisk()
+        }
     }
 
     init {
-        prefs.registerOnSharedPreferenceChangeListener(listener)
+        ContextCompat.registerReceiver(
+            appContext,
+            syncReceiver,
+            IntentFilter(ACTION_DATA_CHANGED),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
     }
 
-    fun current(): WallpaperConfig = readFromPrefs()
+    fun current(): WallpaperConfig = _config.value
 
-    fun currentWeatherSnapshot(): WeatherSnapshot = readWeatherFromPrefs()
+    fun currentWeatherSnapshot(): WeatherSnapshot = _weatherSnapshot.value
+
+    fun reloadFromDisk() {
+        synchronized(ioLock) {
+            if (configFile.exists()) {
+                _config.value = readConfigJson()
+            }
+            if (weatherFile.exists()) {
+                _weatherSnapshot.value = readWeatherJson()
+            }
+        }
+    }
 
     fun update(transform: (WallpaperConfig) -> WallpaperConfig) {
-        val updated = transform(_config.value)
-        saveToPrefs(updated)
-        _config.value = updated
+        val updated: WallpaperConfig
+        synchronized(ioLock) {
+            val base = if (configFile.exists()) readConfigJson() else _config.value
+            updated = transform(base)
+            writeConfigJson(updated)
+            _config.value = updated
+        }
+        notifyOtherProcesses()
     }
 
     fun saveWeatherSnapshot(snapshot: WeatherSnapshot) {
-        prefs.edit()
-            .putString("wx_condition", snapshot.condition.name)
-            .putFloat("wx_temp", snapshot.temperatureC ?: Float.NaN)
-            .putInt("wx_clouds", snapshot.cloudCoverPct)
-            .putFloat("wx_wind", snapshot.windSpeedKmh)
-            .putFloat("wx_sunrise", snapshot.sunriseHour ?: Float.NaN)
-            .putFloat("wx_sunset", snapshot.sunsetHour ?: Float.NaN)
-            .putLong("wx_fetchedMs", snapshot.fetchedAtMs)
-            .putInt("wx_dayOfYear", snapshot.dayOfYear)
-            .apply()
-        _weatherSnapshot.value = snapshot
+        synchronized(ioLock) {
+            writeWeatherJson(snapshot)
+            _weatherSnapshot.value = snapshot
+        }
+        notifyOtherProcesses()
     }
 
     fun resolveMonetPalette(): MonetSystemColors {
@@ -97,8 +122,170 @@ class ConfigRepository private constructor(context: Context) {
         return MonetSystemColors(primary = seed, secondary = secondary, tertiary = tertiary)
     }
 
-    private fun readFromPrefs(): WallpaperConfig {
+    private fun notifyOtherProcesses() {
+        val intent = Intent(ACTION_DATA_CHANGED).apply {
+            setPackage(appContext.packageName)
+            putExtra(EXTRA_SOURCE_PID, myPid)
+        }
+        appContext.sendBroadcast(intent)
+    }
+
+    private fun loadInitialConfig(): WallpaperConfig = synchronized(ioLock) {
+        if (configFile.exists()) {
+            return@synchronized readConfigJson()
+        }
+        val migrated = readLegacyPrefsConfig()
+        writeConfigJson(migrated)
+        migrated
+    }
+
+    private fun loadInitialWeather(): WeatherSnapshot = synchronized(ioLock) {
+        if (weatherFile.exists()) {
+            return@synchronized readWeatherJson()
+        }
+        val migrated = readLegacyPrefsWeather()
+        if (migrated.fetchedAtMs > 0L) {
+            writeWeatherJson(migrated)
+        }
+        migrated
+    }
+
+    private fun readConfigJson(): WallpaperConfig {
+        val def = WallpaperConfig()
+        return runCatching {
+            val obj = JSONObject(configFile.readText())
+            val lat = if (obj.has("locationLat") && !obj.isNull("locationLat")) obj.getDouble("locationLat") else Double.NaN
+            val lon = if (obj.has("locationLon") && !obj.isNull("locationLon")) obj.getDouble("locationLon") else Double.NaN
+            WallpaperConfig(
+                worldId = enumOrDefault(obj.optString("worldId", ""), def.worldId),
+                rotateWorldsDaily = obj.optBoolean("rotateWorldsDaily", def.rotateWorldsDaily),
+                timeMode = enumOrDefault(obj.optString("timeMode", ""), def.timeMode),
+                palettePreset = enumOrDefault(obj.optString("palettePreset", ""), def.palettePreset),
+                monetInfluence = obj.optDouble("monetInfluence", def.monetInfluence.toDouble()).toFloat(),
+                monetAuroraSync = obj.optBoolean("monetAuroraSync", def.monetAuroraSync),
+                monetGlowsAndParticles = obj.optBoolean("monetGlowsAndParticles", def.monetGlowsAndParticles),
+                monetCloudsAndWater = obj.optBoolean("monetCloudsAndWater", def.monetCloudsAndWater),
+                monetIslandAccents = obj.optBoolean("monetIslandAccents", def.monetIslandAccents),
+                customSeedArgb = obj.optInt("customSeedArgb", def.customSeedArgb),
+                amoledNight = obj.optBoolean("amoledNight", def.amoledNight),
+                skySaturation = obj.optDouble("skySaturation", def.skySaturation.toDouble()).toFloat(),
+                auroraMode = enumOrDefault(obj.optString("auroraMode", ""), def.auroraMode),
+                auroraPalette = enumOrDefault(obj.optString("auroraPalette", ""), def.auroraPalette),
+                auroraIntensity = obj.optDouble("auroraIntensity", def.auroraIntensity.toDouble()).toFloat(),
+                auroraSpeed = obj.optDouble("auroraSpeed", def.auroraSpeed.toDouble()).toFloat(),
+                cloudDensity = obj.optDouble("cloudDensity", def.cloudDensity.toDouble()).toFloat(),
+                starDensity = obj.optDouble("starDensity", def.starDensity.toDouble()).toFloat(),
+                particlesEnabled = obj.optBoolean("particlesEnabled", def.particlesEnabled),
+                parallaxEnabled = obj.optBoolean("parallaxEnabled", def.parallaxEnabled),
+                islandScale = obj.optDouble("islandScale", def.islandScale.toDouble()).toFloat(),
+                islandVerticalBias = obj.optDouble("islandVerticalBias", def.islandVerticalBias.toDouble()).toFloat(),
+                fpsLimit = enumOrDefault(obj.optString("fpsLimit", ""), def.fpsLimit),
+                staticAutoEnabled = obj.optBoolean("staticAutoEnabled", def.staticAutoEnabled),
+                staticIntervalMinutes = obj.optInt("staticIntervalMinutes", def.staticIntervalMinutes),
+                staticTarget = enumOrDefault(obj.optString("staticTarget", ""), def.staticTarget),
+                exportAspect = enumOrDefault(obj.optString("exportAspect", ""), def.exportAspect),
+                realSolarHoursEnabled = obj.optBoolean("realSolarHoursEnabled", def.realSolarHoursEnabled),
+                weatherMode = enumOrDefault(obj.optString("weatherMode", ""), def.weatherMode),
+                weatherIntensity = obj.optDouble("weatherIntensity", def.weatherIntensity.toDouble()).toFloat(),
+                locationName = obj.optString("locationName", def.locationName),
+                locationLat = lat,
+                locationLon = lon
+            )
+        }.getOrDefault(def)
+    }
+
+    private fun writeConfigJson(cfg: WallpaperConfig) {
+        val obj = JSONObject().apply {
+            put("worldId", cfg.worldId.name)
+            put("rotateWorldsDaily", cfg.rotateWorldsDaily)
+            put("timeMode", cfg.timeMode.name)
+            put("palettePreset", cfg.palettePreset.name)
+            put("monetInfluence", cfg.monetInfluence.toDouble())
+            put("monetAuroraSync", cfg.monetAuroraSync)
+            put("monetGlowsAndParticles", cfg.monetGlowsAndParticles)
+            put("monetCloudsAndWater", cfg.monetCloudsAndWater)
+            put("monetIslandAccents", cfg.monetIslandAccents)
+            put("customSeedArgb", cfg.customSeedArgb)
+            put("amoledNight", cfg.amoledNight)
+            put("skySaturation", cfg.skySaturation.toDouble())
+            put("auroraMode", cfg.auroraMode.name)
+            put("auroraPalette", cfg.auroraPalette.name)
+            put("auroraIntensity", cfg.auroraIntensity.toDouble())
+            put("auroraSpeed", cfg.auroraSpeed.toDouble())
+            put("cloudDensity", cfg.cloudDensity.toDouble())
+            put("starDensity", cfg.starDensity.toDouble())
+            put("particlesEnabled", cfg.particlesEnabled)
+            put("parallaxEnabled", cfg.parallaxEnabled)
+            put("islandScale", cfg.islandScale.toDouble())
+            put("islandVerticalBias", cfg.islandVerticalBias.toDouble())
+            put("fpsLimit", cfg.fpsLimit.name)
+            put("staticAutoEnabled", cfg.staticAutoEnabled)
+            put("staticIntervalMinutes", cfg.staticIntervalMinutes)
+            put("staticTarget", cfg.staticTarget.name)
+            put("exportAspect", cfg.exportAspect.name)
+            put("realSolarHoursEnabled", cfg.realSolarHoursEnabled)
+            put("weatherMode", cfg.weatherMode.name)
+            put("weatherIntensity", cfg.weatherIntensity.toDouble())
+            put("locationName", cfg.locationName)
+            put("locationLat", if (cfg.locationLat.isNaN()) JSONObject.NULL else cfg.locationLat)
+            put("locationLon", if (cfg.locationLon.isNaN()) JSONObject.NULL else cfg.locationLon)
+        }
+        atomicWrite(configFile, obj.toString())
+    }
+
+    private fun readWeatherJson(): WeatherSnapshot {
+        val def = WeatherSnapshot()
+        return runCatching {
+            val obj = JSONObject(weatherFile.readText())
+            val temp = if (obj.has("temperatureC") && !obj.isNull("temperatureC")) {
+                obj.getDouble("temperatureC").toFloat()
+            } else null
+            val sr = if (obj.has("sunriseHour") && !obj.isNull("sunriseHour")) {
+                obj.getDouble("sunriseHour").toFloat()
+            } else null
+            val ss = if (obj.has("sunsetHour") && !obj.isNull("sunsetHour")) {
+                obj.getDouble("sunsetHour").toFloat()
+            } else null
+            WeatherSnapshot(
+                condition = enumOrDefault(obj.optString("condition", ""), def.condition),
+                temperatureC = temp,
+                cloudCoverPct = obj.optInt("cloudCoverPct", def.cloudCoverPct),
+                windSpeedKmh = obj.optDouble("windSpeedKmh", def.windSpeedKmh.toDouble()).toFloat(),
+                sunriseHour = sr,
+                sunsetHour = ss,
+                fetchedAtMs = obj.optLong("fetchedAtMs", def.fetchedAtMs),
+                dayOfYear = obj.optInt("dayOfYear", def.dayOfYear)
+            )
+        }.getOrDefault(def)
+    }
+
+    private fun writeWeatherJson(snap: WeatherSnapshot) {
+        val obj = JSONObject().apply {
+            put("condition", snap.condition.name)
+            put("temperatureC", snap.temperatureC?.toDouble() ?: JSONObject.NULL)
+            put("cloudCoverPct", snap.cloudCoverPct)
+            put("windSpeedKmh", snap.windSpeedKmh.toDouble())
+            put("sunriseHour", snap.sunriseHour?.toDouble() ?: JSONObject.NULL)
+            put("sunsetHour", snap.sunsetHour?.toDouble() ?: JSONObject.NULL)
+            put("fetchedAtMs", snap.fetchedAtMs)
+            put("dayOfYear", snap.dayOfYear)
+        }
+        atomicWrite(weatherFile, obj.toString())
+    }
+
+    private fun atomicWrite(target: File, content: String) {
+        val tmp = File(target.parentFile, "${target.name}.tmp")
+        tmp.writeText(content)
+        if (!tmp.renameTo(target)) {
+            target.writeText(content)
+            tmp.delete()
+        }
+    }
+
+    private fun readLegacyPrefsConfig(): WallpaperConfig {
+        val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val default = WallpaperConfig()
+        if (!prefs.contains("worldId")) return default
         val nanBits = Double.NaN.toRawBits()
         return WallpaperConfig(
             worldId = enumOrDefault(prefs.getString("worldId", null), default.worldId),
@@ -137,45 +324,9 @@ class ConfigRepository private constructor(context: Context) {
         )
     }
 
-    private fun saveToPrefs(cfg: WallpaperConfig) {
-        prefs.edit()
-            .putString("worldId", cfg.worldId.name)
-            .putBoolean("rotateWorldsDaily", cfg.rotateWorldsDaily)
-            .putString("timeMode", cfg.timeMode.name)
-            .putString("palettePreset", cfg.palettePreset.name)
-            .putFloat("monetInfluence", cfg.monetInfluence)
-            .putBoolean("monetAuroraSync", cfg.monetAuroraSync)
-            .putBoolean("monetGlowsAndParticles", cfg.monetGlowsAndParticles)
-            .putBoolean("monetCloudsAndWater", cfg.monetCloudsAndWater)
-            .putBoolean("monetIslandAccents", cfg.monetIslandAccents)
-            .putInt("customSeedArgb", cfg.customSeedArgb)
-            .putBoolean("amoledNight", cfg.amoledNight)
-            .putFloat("skySaturation", cfg.skySaturation)
-            .putString("auroraMode", cfg.auroraMode.name)
-            .putString("auroraPalette", cfg.auroraPalette.name)
-            .putFloat("auroraIntensity", cfg.auroraIntensity)
-            .putFloat("auroraSpeed", cfg.auroraSpeed)
-            .putFloat("cloudDensity", cfg.cloudDensity)
-            .putFloat("starDensity", cfg.starDensity)
-            .putBoolean("particlesEnabled", cfg.particlesEnabled)
-            .putBoolean("parallaxEnabled", cfg.parallaxEnabled)
-            .putFloat("islandScale", cfg.islandScale)
-            .putFloat("islandVerticalBias", cfg.islandVerticalBias)
-            .putString("fpsLimit", cfg.fpsLimit.name)
-            .putBoolean("staticAutoEnabled", cfg.staticAutoEnabled)
-            .putInt("staticIntervalMinutes", cfg.staticIntervalMinutes)
-            .putString("staticTarget", cfg.staticTarget.name)
-            .putString("exportAspect", cfg.exportAspect.name)
-            .putBoolean("realSolarHoursEnabled", cfg.realSolarHoursEnabled)
-            .putString("weatherMode", cfg.weatherMode.name)
-            .putFloat("weatherIntensity", cfg.weatherIntensity)
-            .putString("locationName", cfg.locationName)
-            .putLong("locationLatBits", cfg.locationLat.toRawBits())
-            .putLong("locationLonBits", cfg.locationLon.toRawBits())
-            .apply()
-    }
-
-    private fun readWeatherFromPrefs(): WeatherSnapshot {
+    private fun readLegacyPrefsWeather(): WeatherSnapshot {
+        val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (!prefs.contains("wx_fetchedMs")) return WeatherSnapshot()
         val tempRaw = prefs.getFloat("wx_temp", Float.NaN)
         val sunriseRaw = prefs.getFloat("wx_sunrise", Float.NaN)
         val sunsetRaw = prefs.getFloat("wx_sunset", Float.NaN)
@@ -193,6 +344,8 @@ class ConfigRepository private constructor(context: Context) {
 
     companion object {
         private const val PREFS_NAME = "material_worlds_prefs"
+        const val ACTION_DATA_CHANGED = "org.foss.materialworlds.ACTION_DATA_CHANGED"
+        private const val EXTRA_SOURCE_PID = "source_pid"
 
         @Volatile
         private var instance: ConfigRepository? = null

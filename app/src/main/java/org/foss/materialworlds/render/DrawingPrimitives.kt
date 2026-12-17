@@ -12,6 +12,7 @@ import org.foss.materialworlds.model.AuroraPalette
 import org.foss.materialworlds.model.WallpaperConfig
 import kotlin.math.cos
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 object DrawingPrimitives {
@@ -25,29 +26,56 @@ object DrawingPrimitives {
     }
     private val reusablePath = Path()
     private val reusableRect = RectF()
+    private val moonOuterPath = Path()
+    private val moonCutPath = Path()
+
+    // Cached sky & horizon shaders (re-created only when dimensions or quantized colors change)
+    private var cachedSkyShader: LinearGradient? = null
+    private var cachedSkyKey: String = ""
+
+    private var cachedHorizonShader: RadialGradient? = null
+    private var cachedHorizonKey: String = ""
+
+    private val cachedAuroraShaders = arrayOfNulls<LinearGradient>(3)
+    private val cachedAuroraKeys = arrayOf("", "", "")
+
+    private val skyStopPositions = floatArrayOf(0f, 0.56f, 1f)
+    private val glowStopPositions = floatArrayOf(0f, 1f)
+    private val auroraStopPositions = floatArrayOf(0f, 0.28f, 0.68f, 1f)
 
     fun drawSky(canvas: Canvas, vp: ViewportMetrics, atmo: AtmosphereState) {
-        fillPaint.shader = LinearGradient(
-            0f, 0f, 0f, vp.height,
-            intArrayOf(atmo.skyTop, atmo.skyMid, atmo.skyBottom),
-            floatArrayOf(0f, 0.56f, 1f),
-            Shader.TileMode.CLAMP
-        )
+        val skyKey = "${vp.height.toInt()}|${atmo.skyTop}|${atmo.skyMid}|${atmo.skyBottom}"
+        if (cachedSkyShader == null || cachedSkyKey != skyKey) {
+            cachedSkyKey = skyKey
+            cachedSkyShader = LinearGradient(
+                0f, 0f, 0f, vp.height,
+                intArrayOf(atmo.skyTop, atmo.skyMid, atmo.skyBottom),
+                skyStopPositions,
+                Shader.TileMode.CLAMP
+            )
+        }
+        fillPaint.shader = cachedSkyShader
         canvas.drawRect(0f, 0f, vp.width, vp.height, fillPaint)
         fillPaint.shader = null
 
         val glowRadius = vp.islandUnit * 2.45f
-        fillPaint.shader = RadialGradient(
-            vp.islandCenterX,
-            vp.horizonGlowY,
-            glowRadius,
-            intArrayOf(
-                ColorMath.withAlpha(atmo.horizonGlow, 0.32f + 0.24f * atmo.sunsetFactor),
-                ColorMath.withAlpha(atmo.horizonGlow, 0f)
-            ),
-            floatArrayOf(0f, 1f),
-            Shader.TileMode.CLAMP
-        )
+        val sunsetBucket = (atmo.sunsetFactor * 20f).roundToInt()
+        val horizonKey = "${vp.islandCenterX.toInt()}|${vp.horizonGlowY.toInt()}|${glowRadius.toInt()}|${atmo.horizonGlow}|$sunsetBucket"
+        if (cachedHorizonShader == null || cachedHorizonKey != horizonKey) {
+            cachedHorizonKey = horizonKey
+            cachedHorizonShader = RadialGradient(
+                vp.islandCenterX,
+                vp.horizonGlowY,
+                glowRadius.coerceAtLeast(1f),
+                intArrayOf(
+                    ColorMath.withAlpha(atmo.horizonGlow, 0.32f + 0.24f * atmo.sunsetFactor),
+                    ColorMath.withAlpha(atmo.horizonGlow, 0f)
+                ),
+                glowStopPositions,
+                Shader.TileMode.CLAMP
+            )
+        }
+        fillPaint.shader = cachedHorizonShader
         canvas.drawCircle(vp.islandCenterX, vp.horizonGlowY, glowRadius, fillPaint)
         fillPaint.shader = null
     }
@@ -99,6 +127,7 @@ object DrawingPrimitives {
             }
         }
 
+        // Tapered shooting star using 2 translucent segments (zero shader allocations)
         if (timeSec > 0.01f && visibility > 0.50f) {
             val cycle = timeSec % 10.5f
             if (cycle < 0.85f) {
@@ -110,23 +139,28 @@ object DrawingPrimitives {
                 val dy = minDim * 0.16f
                 val headX = startX + dx * p
                 val headY = startY + dy * p
-                val tailX = startX + dx * (p - 0.24f).coerceAtLeast(0f)
-                val tailY = startY + dy * (p - 0.24f).coerceAtLeast(0f)
+                val midP = (p - 0.10f).coerceAtLeast(0f)
+                val midX = startX + dx * midP
+                val midY = startY + dy * midP
+                val tailP = (p - 0.24f).coerceAtLeast(0f)
+                val tailX = startX + dx * tailP
+                val tailY = startY + dy * tailP
 
                 val meteorColor = if (config.monetGlowsAndParticles) {
                     ColorMath.shiftLightness(atmo.accentColor, 0.25f)
                 } else {
                     0xFFFFFFFF.toInt()
                 }
-                strokePaint.shader = LinearGradient(
-                    tailX, tailY, headX, headY,
-                    ColorMath.withAlpha(meteorColor, 0f),
-                    ColorMath.withAlpha(meteorColor, visibility * (1f - p * 0.55f)),
-                    Shader.TileMode.CLAMP
-                )
-                strokePaint.strokeWidth = (2.4f * (minDim / 1080f)).coerceAtLeast(1.4f)
-                canvas.drawLine(tailX, tailY, headX, headY, strokePaint)
-                strokePaint.shader = null
+                val baseW = (2.4f * (minDim / 1080f)).coerceAtLeast(1.4f)
+                val fade = visibility * (1f - p * 0.55f)
+
+                strokePaint.color = ColorMath.withAlpha(meteorColor, fade * 0.32f)
+                strokePaint.strokeWidth = baseW * 0.7f
+                canvas.drawLine(tailX, tailY, midX, midY, strokePaint)
+
+                strokePaint.color = ColorMath.withAlpha(meteorColor, fade * 0.92f)
+                strokePaint.strokeWidth = baseW
+                canvas.drawLine(midX, midY, headX, headY, strokePaint)
             }
         }
     }
@@ -176,7 +210,6 @@ object DrawingPrimitives {
             )
         }
 
-        // If Monet Aurora Sync is enabled with a non-Monet base spectrum, harmonize hues toward Monet!
         if (config.monetAuroraSync && config.auroraPalette != AuroraPalette.MONET_ACCENT) {
             val mix = (config.monetInfluence * 0.65f).coerceIn(0.25f, 0.75f)
             cPrimary = ColorMath.harmonizeHue(cPrimary, atmo.accentColor, mix)
@@ -225,22 +258,31 @@ object DrawingPrimitives {
 
             val peakAlpha = (0.35f * depth * masterAlpha).coerceIn(0f, 0.74f)
             val upperAlpha = (0.16f * depth * masterAlpha).coerceIn(0f, 0.46f)
+            val peakBucket = (peakAlpha * 25f).roundToInt()
+            val upperBucket = (upperAlpha * 25f).roundToInt()
+            val auroraKey = "${baseY.toInt()}|${curtainHeight.toInt()}|$ribbonColor|$cUpper|$peakBucket|$upperBucket"
 
-            fillPaint.shader = LinearGradient(
-                0f, baseY + curtainHeight * 0.22f,
-                0f, baseY - curtainHeight * 1.15f,
-                intArrayOf(
-                    ColorMath.withAlpha(ribbonColor, 0f),
-                    ColorMath.withAlpha(ribbonColor, peakAlpha),
-                    ColorMath.withAlpha(cUpper, upperAlpha),
-                    ColorMath.withAlpha(cUpper, 0f)
-                ),
-                floatArrayOf(0f, 0.28f, 0.68f, 1f),
-                Shader.TileMode.CLAMP
-            )
+            if (cachedAuroraShaders[ribbon] == null || cachedAuroraKeys[ribbon] != auroraKey) {
+                cachedAuroraKeys[ribbon] = auroraKey
+                cachedAuroraShaders[ribbon] = LinearGradient(
+                    0f, baseY + curtainHeight * 0.22f,
+                    0f, baseY - curtainHeight * 1.15f,
+                    intArrayOf(
+                        ColorMath.withAlpha(ribbonColor, 0f),
+                        ColorMath.withAlpha(ribbonColor, peakAlpha),
+                        ColorMath.withAlpha(cUpper, upperAlpha),
+                        ColorMath.withAlpha(cUpper, 0f)
+                    ),
+                    auroraStopPositions,
+                    Shader.TileMode.CLAMP
+                )
+            }
+
+            fillPaint.shader = cachedAuroraShaders[ribbon]
             canvas.drawPath(reusablePath, fillPaint)
             fillPaint.shader = null
 
+            // Vertical magnetic rays rendered with 2 clean translucent lines (zero shader allocations)
             if (ribbon == 0) {
                 val rayCount = 14
                 val rayHighlight = ColorMath.shiftLightness(cSecondary, 0.32f)
@@ -250,20 +292,15 @@ object DrawingPrimitives {
                     val shimmer = (0.4f + 0.6f * sin(t * 1.7f + r * 1.3f)).coerceIn(0f, 1f)
                     val rayBaseY = baseY + sin(rxFrac * 4.8f + t * 0.9f) * waveAmp
                     val rayTopY = rayBaseY - curtainHeight * (0.55f + 0.35f * shimmer)
+                    val rayAlpha = (0.16f * shimmer * masterAlpha).coerceIn(0f, 0.38f)
 
-                    strokePaint.shader = LinearGradient(
-                        rx, rayBaseY, rx, rayTopY,
-                        intArrayOf(
-                            ColorMath.withAlpha(cPrimary, 0f),
-                            ColorMath.withAlpha(rayHighlight, (0.20f * shimmer * masterAlpha).coerceIn(0f, 0.42f)),
-                            ColorMath.withAlpha(cUpper, 0f)
-                        ),
-                        floatArrayOf(0f, 0.35f, 1f),
-                        Shader.TileMode.CLAMP
-                    )
-                    strokePaint.strokeWidth = w * 0.018f
+                    strokePaint.color = ColorMath.withAlpha(cPrimary, rayAlpha * 0.55f)
+                    strokePaint.strokeWidth = w * 0.022f
                     canvas.drawLine(rx, rayBaseY, rx, rayTopY, strokePaint)
-                    strokePaint.shader = null
+
+                    strokePaint.color = ColorMath.withAlpha(rayHighlight, rayAlpha)
+                    strokePaint.strokeWidth = w * 0.008f
+                    canvas.drawLine(rx, rayBaseY - curtainHeight * 0.12f, rx, rayTopY + curtainHeight * 0.10f, strokePaint)
                 }
             }
         }
@@ -292,15 +329,13 @@ object DrawingPrimitives {
             fillPaint.color = atmo.orbColor
             canvas.drawCircle(arcX, arcY, radius, fillPaint)
         } else {
-            val outer = Path().apply {
-                addCircle(arcX, arcY, radius, Path.Direction.CW)
-            }
-            val innerCut = Path().apply {
-                addCircle(arcX + radius * 0.38f, arcY - radius * 0.24f, radius * 0.86f, Path.Direction.CW)
-            }
-            outer.op(innerCut, Path.Op.DIFFERENCE)
+            moonOuterPath.reset()
+            moonOuterPath.addCircle(arcX, arcY, radius, Path.Direction.CW)
+            moonCutPath.reset()
+            moonCutPath.addCircle(arcX + radius * 0.38f, arcY - radius * 0.24f, radius * 0.86f, Path.Direction.CW)
+            moonOuterPath.op(moonCutPath, Path.Op.DIFFERENCE)
             fillPaint.color = atmo.orbColor
-            canvas.drawPath(outer, fillPaint)
+            canvas.drawPath(moonOuterPath, fillPaint)
         }
     }
 
@@ -387,21 +422,14 @@ object DrawingPrimitives {
         rockBaseColor: Int,
         atmo: AtmosphereState
     ) {
+        // Two concentric translucent ovals beneath the floating spire (zero RadialGradient allocations)
         val shadowY = topY + depthHeight * 1.06f
-        fillPaint.shader = RadialGradient(
-            cx, shadowY, halfWidth * 0.85f,
-            intArrayOf(
-                ColorMath.withAlpha(atmo.shadowTint, 0.36f),
-                ColorMath.withAlpha(atmo.shadowTint, 0f)
-            ),
-            floatArrayOf(0f, 1f),
-            Shader.TileMode.CLAMP
-        )
-        canvas.save()
-        canvas.scale(1f, 0.25f, cx, shadowY)
-        canvas.drawCircle(cx, shadowY, halfWidth * 0.85f, fillPaint)
-        canvas.restore()
-        fillPaint.shader = null
+        val rxOuter = halfWidth * 0.85f
+        val ryOuter = rxOuter * 0.25f
+        fillPaint.color = ColorMath.withAlpha(atmo.shadowTint, 0.14f)
+        canvas.drawOval(cx - rxOuter, shadowY - ryOuter, cx + rxOuter, shadowY + ryOuter, fillPaint)
+        fillPaint.color = ColorMath.withAlpha(atmo.shadowTint, 0.22f)
+        canvas.drawOval(cx - rxOuter * 0.62f, shadowY - ryOuter * 0.62f, cx + rxOuter * 0.62f, shadowY + ryOuter * 0.62f, fillPaint)
 
         val x0 = cx - halfWidth
         val x1 = cx - halfWidth * 0.52f
@@ -606,18 +634,10 @@ object DrawingPrimitives {
         alpha: Float
     ) {
         if (alpha <= 0.01f) return
-        fillPaint.shader = RadialGradient(
-            x, y, radius * 3.4f,
-            intArrayOf(
-                ColorMath.withAlpha(coreColor, alpha * 0.65f),
-                ColorMath.withAlpha(coreColor, 0f)
-            ),
-            floatArrayOf(0f, 1f),
-            Shader.TileMode.CLAMP
-        )
-        canvas.drawCircle(x, y, radius * 3.4f, fillPaint)
-        fillPaint.shader = null
-
+        fillPaint.color = ColorMath.withAlpha(coreColor, alpha * 0.10f)
+        canvas.drawCircle(x, y, radius * 3.0f, fillPaint)
+        fillPaint.color = ColorMath.withAlpha(coreColor, alpha * 0.26f)
+        canvas.drawCircle(x, y, radius * 1.8f, fillPaint)
         fillPaint.color = ColorMath.withAlpha(coreColor, alpha)
         canvas.drawCircle(x, y, radius, fillPaint)
     }

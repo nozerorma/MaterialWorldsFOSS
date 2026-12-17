@@ -1,9 +1,7 @@
 package org.foss.materialworlds.render.worlds
 
 import android.graphics.Canvas
-import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.Shader
 import org.foss.materialworlds.model.WallpaperConfig
 import org.foss.materialworlds.render.AtmosphereState
 import org.foss.materialworlds.render.ColorMath
@@ -81,15 +79,14 @@ object AlpinePeaksWorld : IslandWorldDrawer {
             cx + unit * 0.09f, cy + unit * 0.23f,
             streamColor
         )
-        paint.shader = LinearGradient(
-            cx + unit * 0.14f, cy + unit * 0.22f,
-            cx + unit * 0.14f, cy + unit * 0.85f,
-            intArrayOf(streamColor, ColorMath.withAlpha(streamColor, 0f)),
-            floatArrayOf(0f, 1f),
-            Shader.TileMode.CLAMP
-        )
-        canvas.drawRect(cx + unit * 0.10f, cy + unit * 0.22f, cx + unit * 0.19f, cy + unit * 0.85f, paint)
-        paint.shader = null
+        val fallBaseY = cy + unit * 0.22f
+        val fallH = unit * 0.63f
+        paint.color = streamColor
+        canvas.drawRect(cx + unit * 0.10f, fallBaseY, cx + unit * 0.19f, fallBaseY + fallH * 0.45f, paint)
+        paint.color = ColorMath.withAlpha(streamColor, 0.60f)
+        canvas.drawRect(cx + unit * 0.105f, fallBaseY + fallH * 0.45f, cx + unit * 0.185f, fallBaseY + fallH * 0.78f, paint)
+        paint.color = ColorMath.withAlpha(streamColor, 0.22f)
+        canvas.drawRect(cx + unit * 0.11f, fallBaseY + fallH * 0.78f, cx + unit * 0.18f, fallBaseY + fallH, paint)
 
         // Foothill alpine pine ring
         DrawingPrimitives.drawLayeredPine(canvas, cx - unit * 0.62f, cy + unit * 0.02f, unit * 0.42f, unit * 0.25f, pineTeal, atmo)

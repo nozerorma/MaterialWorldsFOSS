@@ -1,10 +1,7 @@
 package org.foss.materialworlds.render.worlds
 
 import android.graphics.Canvas
-import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.Shader
-import org.foss.materialworlds.model.PalettePreset
 import org.foss.materialworlds.model.WallpaperConfig
 import org.foss.materialworlds.render.AtmosphereState
 import org.foss.materialworlds.render.ColorMath
@@ -91,18 +88,12 @@ object PineHavenWorld : IslandWorldDrawer {
             waterTop
         )
 
-        paint.shader = LinearGradient(
-            fallX, fallTopY, fallX, fallTopY + fallHeight,
-            intArrayOf(
-                waterTop,
-                ColorMath.withAlpha(waterDeep, 0.75f),
-                ColorMath.withAlpha(0xFFE1F5FE.toInt(), 0f)
-            ),
-            floatArrayOf(0f, 0.65f, 1f),
-            Shader.TileMode.CLAMP
-        )
-        canvas.drawRect(fallX - unit * 0.055f, fallTopY, fallX + unit * 0.075f, fallTopY + fallHeight, paint)
-        paint.shader = null
+        paint.color = waterTop
+        canvas.drawRect(fallX - unit * 0.055f, fallTopY, fallX + unit * 0.075f, fallTopY + fallHeight * 0.45f, paint)
+        paint.color = ColorMath.withAlpha(waterDeep, 0.72f)
+        canvas.drawRect(fallX - unit * 0.050f, fallTopY + fallHeight * 0.45f, fallX + unit * 0.070f, fallTopY + fallHeight * 0.78f, paint)
+        paint.color = ColorMath.withAlpha(0xFFE1F5FE.toInt(), 0.25f)
+        canvas.drawRect(fallX - unit * 0.042f, fallTopY + fallHeight * 0.78f, fallX + unit * 0.062f, fallTopY + fallHeight, paint)
 
         // Waterfall foam mist puffs
         val mistPulse = 0.75f + 0.25f * sin(timeSec * 3.2f)

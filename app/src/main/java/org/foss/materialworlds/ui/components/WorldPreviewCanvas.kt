@@ -12,6 +12,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import org.foss.materialworlds.data.MonetSystemColors
 import org.foss.materialworlds.model.WallpaperConfig
 import org.foss.materialworlds.model.WeatherSnapshot
@@ -27,17 +30,20 @@ fun WorldPreviewCanvas(
     modifier: Modifier = Modifier
 ) {
     var timeSec by remember { mutableFloatStateOf(3.2f) }
+    val lifecycleOwner = LocalLifecycleOwner.current
 
-    LaunchedEffect(animated) {
+    LaunchedEffect(animated, lifecycleOwner) {
         if (!animated) {
             timeSec = 3.2f
             return@LaunchedEffect
         }
-        var startNanos = 0L
-        while (true) {
-            withFrameNanos { frameNanos ->
-                if (startNanos == 0L) startNanos = frameNanos
-                timeSec = ((frameNanos - startNanos) / 1_000_000_000f) + 3.2f
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            var startNanos = 0L
+            while (true) {
+                withFrameNanos { frameNanos ->
+                    if (startNanos == 0L) startNanos = frameNanos
+                    timeSec = ((frameNanos - startNanos) / 1_000_000_000f) + 3.2f
+                }
             }
         }
     }

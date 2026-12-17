@@ -39,7 +39,7 @@ class MaterialWorldsWallpaperService : WallpaperService() {
         private var isVisible: Boolean = false
         private var xOffsetFraction: Float = 0.5f
         private val startElapsedMs: Long = SystemClock.elapsedRealtime()
-        private var lastColorsNotifyMs: Long = 0L
+        private var lastNotifiedKey: String? = null
 
         private val drawRunnable = object : Runnable {
             override fun run() {
@@ -54,23 +54,25 @@ class MaterialWorldsWallpaperService : WallpaperService() {
         override fun onCreate(surfaceHolder: SurfaceHolder?) {
             super.onCreate(surfaceHolder)
             setTouchEventsEnabled(false)
+            repo.reloadFromDisk()
             currentConfig = repo.current()
             currentWeatherSnapshot = repo.currentWeatherSnapshot()
+            lastNotifiedKey = colorKey(currentConfig)
 
             scope.launch {
                 repo.config.collectLatest { updated ->
-                    val worldOrPaletteChanged =
-                        updated.worldId != currentConfig.worldId ||
-                            updated.palettePreset != currentConfig.palettePreset ||
-                            updated.timeMode != currentConfig.timeMode ||
-                            updated.weatherMode != currentConfig.weatherMode ||
-                            updated.realSolarHoursEnabled != currentConfig.realSolarHoursEnabled
                     currentConfig = updated
+                    val newKey = colorKey(updated)
+                    if (lastNotifiedKey != null && newKey != lastNotifiedKey &&
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1
+                    ) {
+                        lastNotifiedKey = newKey
+                        notifyColorsChanged()
+                    } else {
+                        lastNotifiedKey = newKey
+                    }
                     if (isVisible) {
                         scheduleNextFrame(immediate = true)
-                    }
-                    if (worldOrPaletteChanged && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-                        notifyColorsChanged()
                     }
                 }
             }
@@ -81,9 +83,6 @@ class MaterialWorldsWallpaperService : WallpaperService() {
                     if (isVisible) {
                         scheduleNextFrame(immediate = true)
                     }
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-                        notifyColorsChanged()
-                    }
                 }
             }
         }
@@ -91,6 +90,9 @@ class MaterialWorldsWallpaperService : WallpaperService() {
         override fun onVisibilityChanged(visible: Boolean) {
             this.isVisible = visible
             if (visible) {
+                repo.reloadFromDisk()
+                currentConfig = repo.current()
+                currentWeatherSnapshot = repo.currentWeatherSnapshot()
                 scheduleNextFrame(immediate = true)
                 scope.launch(Dispatchers.IO) {
                     WeatherRepository.refreshIfStale(applicationContext)
@@ -166,6 +168,9 @@ class MaterialWorldsWallpaperService : WallpaperService() {
             super.onDestroy()
         }
 
+        private fun colorKey(cfg: WallpaperConfig): String =
+            "${cfg.worldId.name}|${cfg.palettePreset.name}|${cfg.customSeedArgb}|${cfg.amoledNight}|${cfg.timeMode.name}"
+
         private fun scheduleNextFrame(immediate: Boolean) {
             handler.removeCallbacks(drawRunnable)
             if (!isVisible) return
@@ -207,12 +212,6 @@ class MaterialWorldsWallpaperService : WallpaperService() {
                 if (canvas != null) {
                     runCatching { holder.unlockCanvasAndPost(canvas) }
                 }
-            }
-
-            val now = SystemClock.elapsedRealtime()
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 && now - lastColorsNotifyMs > 15 * 60_000L) {
-                lastColorsNotifyMs = now
-                notifyColorsChanged()
             }
         }
     }

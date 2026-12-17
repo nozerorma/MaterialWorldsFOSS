@@ -2,8 +2,6 @@ package org.foss.materialworlds.render.worlds
 
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.RadialGradient
-import android.graphics.Shader
 import org.foss.materialworlds.model.WallpaperConfig
 import org.foss.materialworlds.render.AtmosphereState
 import org.foss.materialworlds.render.ColorMath
@@ -64,20 +62,14 @@ object MonetMonolithWorld : IslandWorldDrawer {
         val monoHalfW = unit * 0.20f
         val monoHalfH = unit * 0.36f
 
-        // Radial Monet energy aura behind monolith
+        // Concentric Monet energy aura behind monolith (zero RadialGradient allocations)
         val auraRadius = unit * 0.62f
-        paint.shader = RadialGradient(
-            cx, hoverY, auraRadius,
-            intArrayOf(
-                ColorMath.withAlpha(primary, 0.50f),
-                ColorMath.withAlpha(secondary, 0.18f),
-                ColorMath.withAlpha(secondary, 0f)
-            ),
-            floatArrayOf(0f, 0.55f, 1f),
-            Shader.TileMode.CLAMP
-        )
+        paint.color = ColorMath.withAlpha(secondary, 0.10f)
         canvas.drawCircle(cx, hoverY, auraRadius, paint)
-        paint.shader = null
+        paint.color = ColorMath.withAlpha(primary, 0.20f)
+        canvas.drawCircle(cx, hoverY, auraRadius * 0.68f, paint)
+        paint.color = ColorMath.withAlpha(primary, 0.34f)
+        canvas.drawCircle(cx, hoverY, auraRadius * 0.38f, paint)
 
         // Tilted orbital energy ring
         ringPaint.color = ColorMath.withAlpha(ColorMath.shiftLightness(secondary, 0.22f), 0.65f)

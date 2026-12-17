@@ -1,11 +1,8 @@
 package org.foss.materialworlds.render
 
 import android.graphics.Canvas
-import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.RadialGradient
-import android.graphics.Shader
 import org.foss.materialworlds.model.WallpaperConfig
 import org.foss.materialworlds.model.WeatherCondition
 import kotlin.math.min
@@ -26,7 +23,6 @@ object WeatherRenderer {
         atmo: AtmosphereState,
         condition: WeatherCondition,
         intensity: Float,
-        windKmh: Float,
         config: WallpaperConfig,
         timeSec: Float
     ) {
@@ -85,21 +81,17 @@ object WeatherRenderer {
             }
             val bandH = h * (if (foreground) 0.14f else 0.18f)
             val drift = sin(timeSec * (0.22f + i * 0.07f) + i * 1.7f) * w * 0.08f
-            val alpha = ((if (foreground) 0.22f else 0.26f) * strength).coerceIn(0f, 0.45f)
+            val alpha = ((if (foreground) 0.14f else 0.17f) * strength).coerceIn(0f, 0.34f)
+            val left = -w * 0.1f + drift
+            val right = w * 1.1f + drift
 
-            fillPaint.shader = LinearGradient(
-                0f, yCenter - bandH,
-                0f, yCenter + bandH,
-                intArrayOf(
-                    ColorMath.withAlpha(baseMist, 0f),
-                    ColorMath.withAlpha(baseMist, alpha),
-                    ColorMath.withAlpha(baseMist, 0f)
-                ),
-                floatArrayOf(0f, 0.5f, 1f),
-                Shader.TileMode.CLAMP
-            )
-            canvas.drawRect(-w * 0.1f + drift, yCenter - bandH, w * 1.1f + drift, yCenter + bandH, fillPaint)
-            fillPaint.shader = null
+            // Layered horizontal mist rects (zero LinearGradient allocations)
+            fillPaint.color = ColorMath.withAlpha(baseMist, alpha * 0.35f)
+            canvas.drawRect(left, yCenter - bandH, right, yCenter + bandH, fillPaint)
+            fillPaint.color = ColorMath.withAlpha(baseMist, alpha * 0.70f)
+            canvas.drawRect(left, yCenter - bandH * 0.62f, right, yCenter + bandH * 0.62f, fillPaint)
+            fillPaint.color = ColorMath.withAlpha(baseMist, alpha)
+            canvas.drawRect(left, yCenter - bandH * 0.30f, right, yCenter + bandH * 0.30f, fillPaint)
         }
     }
 
@@ -126,23 +118,15 @@ object WeatherRenderer {
             0xFFE1F5FE.toInt()
         }
 
-        // Cloud sheet lightning glow
+        // Cloud sheet lightning glow (2 concentric translucent circles, zero shader allocations)
         val flashX = vp.width * (0.28f + ((timeSec / 7.5f).toInt() % 3) * 0.22f)
         val flashY = vp.auroraBaseY * 0.9f
         val glowR = vp.islandUnit * 1.9f
-        fillPaint.shader = RadialGradient(
-            flashX, flashY, glowR,
-            intArrayOf(
-                ColorMath.withAlpha(boltHue, flashAlpha * 0.72f),
-                ColorMath.withAlpha(boltHue, 0f)
-            ),
-            floatArrayOf(0f, 1f),
-            Shader.TileMode.CLAMP
-        )
+        fillPaint.color = ColorMath.withAlpha(boltHue, flashAlpha * 0.24f)
         canvas.drawCircle(flashX, flashY, glowR, fillPaint)
-        fillPaint.shader = null
+        fillPaint.color = ColorMath.withAlpha(boltHue, flashAlpha * 0.48f)
+        canvas.drawCircle(flashX, flashY, glowR * 0.52f, fillPaint)
 
-        // Forked geometric lightning bolt during the bright second pulse
         if (cycle in 1.30f..1.48f) {
             boltPath.reset()
             var bx = flashX
@@ -199,7 +183,6 @@ object WeatherRenderer {
             canvas.drawLine(x, y, x + dx, y + len, strokePaint)
         }
 
-        // Tiny splash ripples on the floating island plateau surface
         if (heavy) {
             val splashCount = 5
             for (s in 0 until splashCount) {
