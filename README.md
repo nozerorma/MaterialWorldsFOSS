@@ -43,6 +43,10 @@ Download the APK from the [Releases](../../releases) page. Requires Android 8.0 
 
 The APK is written to `app/build/outputs/apk/debug/MaterialWorldsFOSS-1.2.0-debug.apk`. To sign a release build, create `keystore.properties` (ignored by git) with `storeFile`, `storePassword`, `keyAlias` and `keyPassword`, then run `./gradlew assembleRelease`.
 
+## Credits
+
+The app was co-authored with Gemini Orchestrator (Neon, Carbon and Opus). The repository packaging, previews and release notes were prepared with Claude.
+
 ## License
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).
